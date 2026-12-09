@@ -26,6 +26,8 @@ Use **File → Open Saved Results** to review and export a saved snapshot, inclu
 
 ## Save and share
 
+Use a fresh destination for each release of study files. CSV and TSV outputs prefix spreadsheet-sensitive text with an apostrophe. The XLSX export and restricted project retain the original value.
+
 Use **Export Restricted Files** to save CSV, XLSX, TSV, Prism-friendly tables, the HTML report, and the `.nprj` project, along with a key for a current blinded allocation. This folder contains unblinded study data. Use **Export Blinded CSV** to write the experimenter-facing table to a separate destination. It contains blind IDs and coded groups in blind-ID order.
 
 During active blinding, restrict access to the original input, seed, configuration, full allocation, report, project, and key. The project contains plaintext data and the random secret that keeps blind codes stable when the project is reopened. Preserve this private snapshot for repeat export. Historical projects without saved blinding material can still be exported as restricted results.

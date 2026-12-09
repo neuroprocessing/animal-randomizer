@@ -7,17 +7,17 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 
 from .audit import AuditLogger
-from .hashing import sha256_of
+from .hashing import allocation_hashes
 from .models import ProjectModel, RandomizationArtifacts
 from .randomization import randomize
 from .stats import compute_statistics
 from .validation import run_qc_gate, validate_animals
-from .version import SOFTWARE_VERSION
+from .version import ALGORITHM_VERSION, SOFTWARE_VERSION
 
 
 class RandomizerService:
     def run(self, project: ProjectModel) -> RandomizationArtifacts:
-        if project.assignments and project.software_version != SOFTWARE_VERSION:
+        if project.assignments and project.config.algorithm_version != ALGORITHM_VERSION:
             raise ValueError("This project contains a historical allocation. Create a new project to run a new allocation.")
 
         # Stage all results so validation failure leaves the existing project intact.
@@ -30,11 +30,7 @@ class RandomizerService:
         assignments, seed = randomize(animals, config)
         config.seed = seed
         stats, warnings = compute_statistics(animals, assignments)
-        hashes = {
-            "input_hash": sha256_of([asdict(animal) for animal in animals]),
-            "config_hash": sha256_of(asdict(config)),
-            "output_hash": sha256_of([asdict(row) for row in assignments]),
-        }
+        hashes = allocation_hashes(animals, config, assignments)
         audit.record(
             "randomization",
             {

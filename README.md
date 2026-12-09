@@ -1,7 +1,7 @@
 
 # Neuroprocessing Randomizer
 
-Neuroprocessing Randomizer supports reproducible group allocation for laboratory animal studies. Release candidate **v1.2.2-rc1** uses allocation algorithm **2.0.0**. It provides a PyQt6 desktop wizard and a command-line interface. The allocation engine is independent of Qt.
+Neuroprocessing Randomizer supports reproducible group allocation for laboratory animal studies. Release candidate **v1.2.2-rc2** uses allocation algorithm **2.0.0**. It provides a PyQt6 desktop wizard and a command-line interface. The allocation engine is independent of Qt.
 
 ## Install from source
 
@@ -47,6 +47,6 @@ See the [user guide](docs/user_guide.md), [Windows build guide](docs/windows_rel
 
 ## Citation and licensing
 
-Cite Ali Mirzakhani, *Neuroprocessing Randomizer*, version 1.2.2-rc1, using [CITATION.cff](CITATION.cff). The DOI for this release will be assigned during archival. DOI [10.5281/zenodo.24335706](https://doi.org/10.5281/zenodo.24335706) refers to the previous publication.
+Cite Ali Mirzakhani, *Neuroprocessing Randomizer*, version 1.2.2-rc2, using [CITATION.cff](CITATION.cff). The DOI for this release will be assigned during archival. DOI [10.5281/zenodo.24335706](https://doi.org/10.5281/zenodo.24335706) refers to the previous publication.
 
 First-party software is licensed under [GPL-3.0-only](LICENSE). See the [third-party notices](THIRD_PARTY_NOTICES.md) for the Windows redistribution review.

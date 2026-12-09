@@ -1,6 +1,6 @@
 
 [CmdletBinding()]
-param()
+param([string]$DistPath = 'dist', [string]$WorkRoot = 'build')
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -24,8 +24,9 @@ try {
     Invoke-Checked $buildPython @('-m', 'pip', 'check')
     Invoke-Checked $buildPython @('-c', "import importlib.metadata as m, pathlib, re; norm=lambda value: re.sub(r'[-_.]+', '-', value).lower(); lock=dict(line.split('==') for line in pathlib.Path('requirements-windows-build.txt').read_text().splitlines() if '==' in line); actual={norm(d.metadata['Name']): d.version for d in m.distributions() if norm(d.metadata['Name']) != 'pip'}; assert actual == {norm(k): v for k,v in lock.items()}, 'Use an isolated build environment containing only the pinned dependencies'")
 
-    $commit = git rev-parse HEAD 2>$null
-    if ($LASTEXITCODE -eq 0) {
+    $gitRoot = git rev-parse --show-toplevel 2>$null
+    if ($LASTEXITCODE -eq 0 -and [IO.Path]::GetFullPath($gitRoot.Trim()) -eq [IO.Path]::GetFullPath($root)) {
+        $commit = git rev-parse HEAD
         $dirty = git status --porcelain --untracked-files=normal
         if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Build from a clean Git checkout.' }
         $env:RANDOMIZER_BUILD_COMMIT = $commit.Trim()
@@ -39,11 +40,11 @@ try {
     $env:PYTHONHASHSEED = '0'
     foreach ($mode in @('onedir', 'portable')) {
         $env:RANDOMIZER_BUILD_MODE = $mode
-        Invoke-Checked $buildPython @('-m', 'PyInstaller', '--noconfirm', '--workpath', "build\windows-$mode", '--distpath', 'dist', 'scripts\animal-randomizer.spec')
+        Invoke-Checked $buildPython @('-m', 'PyInstaller', '--noconfirm', '--workpath', (Join-Path $WorkRoot "windows-$mode"), '--distpath', $DistPath, 'scripts\animal-randomizer.spec')
     }
     Get-FileHash -Algorithm SHA256 -LiteralPath @(
-        'dist\NeuroprocessingRandomizer-Portable.exe',
-        'dist\NeuroprocessingRandomizer\NeuroprocessingRandomizer.exe'
+        (Join-Path $DistPath 'NeuroprocessingRandomizer-Portable.exe'),
+        (Join-Path $DistPath 'NeuroprocessingRandomizer\NeuroprocessingRandomizer.exe')
     )
 } finally {
     Pop-Location

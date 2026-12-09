@@ -57,8 +57,15 @@ def compute_statistics(
         wa = [float(a.weight) for a in by_group[ga] if a.weight is not None]
         wb = [float(a.weight) for a in by_group[gb] if a.weight is not None]
         d = _cohens_d(wa, wb)
-        label = f"{ga} vs {gb}"
+        comparison = f"{ga} vs {gb}"
+        label = comparison
+        index = 2
+        while label in stats["effect_sizes"]:
+            label = f"{comparison} ({index})"
+            index += 1
         stats["effect_sizes"][label] = {
+            "group_a": ga,
+            "group_b": gb,
             "cohens_d_weight": round(d, 4) if d is not None else None,
             "definition": "pooled sample SD; uncorrected Cohen's d",
         }

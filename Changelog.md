@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.2-rc2
+
+- Check saved allocation integrity before importing current projects.
+- Protect spreadsheet-compatible exports and reject CLI input/output collisions.
+- Preserve distinct QC comparisons for group names with ambiguous separators.
+- Canonicalize bundled license and citation line endings for repeatable builds.
+
 ## v1.2.2-rc1
 
 - Allocation algorithm 2.0.0 enforces overall and applicable partition balance, with a global cage limit.

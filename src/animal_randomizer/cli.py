@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 
 from .io_handlers import export_assignments, export_blinding_files, export_interop_bundle, import_animals
@@ -49,7 +50,24 @@ def main() -> None:
         allocation = Path(args.out_alloc)
         report = Path(args.out_report)
         snapshot = Path(args.out_project)
-        restricted_dirs = {path.parent.resolve() for path in (allocation, report, snapshot, Path(args.input))}
+        if snapshot.suffix.lower() != ".nprj":
+            snapshot = snapshot.with_suffix(".nprj")
+        source = Path(args.input)
+        destinations = [allocation, report, snapshot]
+        if args.export_bundle:
+            companions = [allocation.with_name(f"{allocation.stem}{suffix}") for suffix in (
+                ".csv", ".xlsx", ".tsv", "_grouped_for_prism.csv", "_weights_for_prism.csv",
+            )]
+            destinations.extend(path for path in companions if path != allocation)
+        if args.blinded_dir is not None:
+            destinations.append(snapshot.with_name(f"{allocation.stem}_RESTRICTED_blinding_key.csv"))
+            destinations.append(args.blinded_dir / f"{allocation.stem}_blinded.csv")
+        all_paths = [source, *destinations]
+        resolved = {os.path.normcase(str(path.resolve())) for path in all_paths}
+        existing = [(path.stat().st_dev, path.stat().st_ino) for path in all_paths if path.exists()]
+        if len(resolved) != len(all_paths) or len(existing) != len(set(existing)):
+            raise ValueError("Input and output destinations must be distinct.")
+        restricted_dirs = {path.parent.resolve() for path in (allocation, report, snapshot, source)}
         if args.blinded_dir is not None and args.blinded_dir.resolve() in restricted_dirs:
             raise ValueError("Choose a separate directory for the blinded CSV.")
         config = RandomizationConfig(
@@ -66,7 +84,7 @@ def main() -> None:
             ),
         )
         metadata = StudyMetadata(args.study_id, args.title, args.researcher, args.institution)
-        project = ProjectModel(metadata, import_animals(args.input), config, config.group_names)
+        project = ProjectModel(metadata, import_animals(source), config, config.group_names)
         artifacts = RandomizerService().run(project)
         export_assignments(artifacts.assignments, allocation, animals=project.animals)
         generate_html_report(project, report)
@@ -88,7 +106,7 @@ def main() -> None:
     print("Keep the full allocation, report, project, and any unblinding key restricted.")
     print(f"Allocation saved to {allocation.resolve()}")
     print(f"Report saved to {report.resolve()}")
-    print(f"Project saved to {snapshot.with_suffix('.nprj').resolve()}")
+    print(f"Project saved to {snapshot.resolve()}")
 
 
 if __name__ == "__main__":

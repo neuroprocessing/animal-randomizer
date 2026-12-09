@@ -6,6 +6,8 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Dict
 
+from .hashing import allocation_hashes
+from .version import ALGORITHM_VERSION
 from .models import (
     AnimalRecord,
     AssignmentRecord,
@@ -70,4 +72,13 @@ def load_project(path: str | Path) -> ProjectModel:
         build_date=payload.get("build_date", ""),
         blinding_secret=payload.get("blinding_secret"),
     )
+    if model.config.algorithm_version == ALGORITHM_VERSION and model.assignments:
+        if model.hashes != allocation_hashes(animals, config, model.assignments):
+            raise ValueError("Project integrity check failed for inputs, configuration or assignments.")
+    if model.blinding_secret is not None:
+        try:
+            if len(bytes.fromhex(model.blinding_secret)) != 32:
+                raise ValueError
+        except (ValueError, TypeError):
+            raise ValueError("Project contains invalid blinding material.") from None
     return model

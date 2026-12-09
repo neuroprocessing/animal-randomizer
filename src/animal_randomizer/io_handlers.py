@@ -91,6 +91,20 @@ def build_allocation_dataframe(
     return merged
 
 
+def _write_delimited(frame: pd.DataFrame, path: Path, separator: str = ",") -> None:
+    def spreadsheet_text(value):
+        if isinstance(value, str) and (
+            value.startswith(("\t", "\r", "\n"))
+            or value.lstrip().startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠"))
+        ):
+            return "'" + value
+        return value
+
+    safe = frame.map(spreadsheet_text) if hasattr(frame, "map") else frame.applymap(spreadsheet_text)
+    safe.columns = [spreadsheet_text(value) for value in safe.columns]
+    safe.to_csv(path, index=False, sep=separator, encoding="utf-8" if separator == "\t" else "utf-8-sig")
+
+
 def _write_xlsx(frame: pd.DataFrame, path: Path) -> None:
     with pd.ExcelWriter(path, engine="openpyxl") as writer:
         frame.to_excel(writer, index=False)
@@ -109,11 +123,11 @@ def export_assignments(
     frame = build_allocation_dataframe(assignments, animals)
     path = Path(path)
     if path.suffix.lower() == ".csv":
-        frame.to_csv(path, index=False, encoding="utf-8-sig")
+        _write_delimited(frame, path)
     elif path.suffix.lower() == ".xlsx":
         _write_xlsx(frame, path)
     elif path.suffix.lower() in {".tsv", ".txt"}:
-        frame.to_csv(path, index=False, sep="\t", encoding="utf-8")
+        _write_delimited(frame, path, "\t")
     else:
         raise ValueError("Export format must be .csv, .xlsx, .tsv, or .txt")
 
@@ -170,9 +184,9 @@ def export_blinding_files(
         restricted = Path(key_dir) if key_dir is not None else output_dir
         restricted.mkdir(parents=True, exist_ok=True)
         key_path = restricted / f"{stem}_RESTRICTED_blinding_key.csv"
-        table.to_csv(key_path, index=False, encoding="utf-8-sig")
+        _write_delimited(table, key_path)
         paths["blinding_key"] = key_path
-    table[["Blind_ID", "Blind_Group_Code"]].to_csv(blinded_path, index=False, encoding="utf-8-sig")
+    _write_delimited(table[["Blind_ID", "Blind_Group_Code"]], blinded_path)
     return paths
 
 
@@ -198,9 +212,9 @@ def export_interop_bundle(
     prism_grouped_path = output_dir / f"{stem}_grouped_for_prism.csv"
     weights_grouped_path = output_dir / f"{stem}_weights_for_prism.csv"
 
-    long_df.to_csv(csv_path, index=False, encoding="utf-8-sig")
+    _write_delimited(long_df, csv_path)
     _write_xlsx(long_df, xlsx_path)
-    long_df.to_csv(tsv_path, index=False, sep="\t", encoding="utf-8")
+    _write_delimited(long_df, tsv_path, "\t")
 
     grouped_ids = (
         long_df[["Animal_ID", "Group"]]
@@ -208,7 +222,7 @@ def export_interop_bundle(
         .pivot(index="idx", columns="Group", values="Animal_ID")
         .reset_index(drop=True)
     )
-    grouped_ids.to_csv(prism_grouped_path, index=False, encoding="utf-8-sig")
+    _write_delimited(grouped_ids, prism_grouped_path)
 
     if "Weight" in long_df.columns:
         valid_weights = long_df.dropna(subset=["Weight"])
@@ -219,9 +233,11 @@ def export_interop_bundle(
                 .pivot(index="idx", columns="Group", values="Weight")
                 .reset_index(drop=True)
             )
-            grouped_weights.to_csv(weights_grouped_path, index=False, encoding="utf-8-sig")
+            _write_delimited(grouped_weights, weights_grouped_path)
         else:
-            pd.DataFrame().to_csv(weights_grouped_path, index=False, encoding="utf-8-sig")
+            _write_delimited(pd.DataFrame(columns=grouped_ids.columns), weights_grouped_path)
+    else:
+        _write_delimited(pd.DataFrame(columns=grouped_ids.columns), weights_grouped_path)
 
     paths = {
         "csv": csv_path,

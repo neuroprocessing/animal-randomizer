@@ -16,14 +16,17 @@ commit_file = Path(workpath) / "source-commit.txt"
 commit_file.parent.mkdir(parents=True, exist_ok=True)
 commit_file.write_text(os.environ.get("RANDOMIZER_BUILD_COMMIT", "unverified") + "\n", encoding="utf-8")
 assets = root / "src" / "animal_randomizer" / "assets"
+text_resources = []
+for basename in ("CITATION.cff", "LICENSE", "THIRD_PARTY_NOTICES.md"):
+    canonical = Path(workpath) / basename
+    canonical.write_text((root / basename).read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+    text_resources.append((str(canonical), "."))
 analysis = Analysis(
     [str(root / "src" / "animal_randomizer" / "ui" / "app.py")],
     pathex=[str(root / "src")],
     datas=[
         (str(assets), "animal_randomizer/assets"),
-        (str(root / "CITATION.cff"), "."),
-        (str(root / "LICENSE"), "."),
-        (str(root / "THIRD_PARTY_NOTICES.md"), "."),
+        *text_resources,
         (str(commit_file), "."),
     ],
     hiddenimports=["openpyxl"],
