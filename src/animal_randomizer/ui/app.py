@@ -4,6 +4,8 @@ import sys
 from pathlib import Path
 from typing import Callable
 
+from animal_randomizer.version import ALGORITHM_VERSION, RELEASE_VERSION
+
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QColor, QIcon, QPixmap
 from PyQt6.QtWidgets import QApplication, QLabel, QPushButton, QSplashScreen, QTextEdit, QVBoxLayout, QWidget
@@ -53,7 +55,7 @@ class WelcomeWindow(QWidget):
 
         title = QLabel("Neuroprocessing Randomizer")
         title.setStyleSheet("font-size:24px; font-weight:700; color:#6fddff;")
-        subtitle = QLabel("Reproducible Animal Group Allocation")
+        subtitle = QLabel(f"{RELEASE_VERSION} | Algorithm {ALGORITHM_VERSION}")
         subtitle.setStyleSheet("font-size:14px; color:#9ec2d8;")
         layout.addWidget(title)
         layout.addWidget(subtitle)
@@ -88,6 +90,11 @@ class WelcomeWindow(QWidget):
 
 
 def launch() -> None:
+    if "--self-test" in sys.argv[1:]:
+        from animal_randomizer.self_test import main
+
+        raise SystemExit(main(sys.argv[1:]))
+
     app = QApplication(sys.argv)
 
     logo_path = _resource_path("animal_randomizer/assets/logo.png")
@@ -106,7 +113,7 @@ def launch() -> None:
             splash = QSplashScreen(pixmap)
             splash.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
             splash.showMessage(
-                "Neuroprocessing Randomizer v1.2.1-rc1",
+                f"Neuroprocessing Randomizer {RELEASE_VERSION} | Algorithm {ALGORITHM_VERSION}",
                 Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter,
                 QColor("#EAF8FF"),
             )

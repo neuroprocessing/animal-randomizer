@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.2-rc1
+
+- Allocation algorithm 2.0.0 enforces overall and applicable partition balance, with a global cage limit.
+- Seeded bounded search distinguishes a proof of infeasibility from budget exhaustion.
+- Metadata validation includes observed ages for age stratification and explicit undefined QC statistics.
+- Historical results retain their recorded versions. Blinding codes now use independent private material stored with the current project.
+- The GUI enables strategy-specific inputs and offers separate blinded and restricted exports.
+- Windows x64 builds include portable and onedir configurations and a finite frozen self-test.
+- Replaced tracked study artifacts with a fabricated demonstration dataset. Historical Git records remain available.
+
 All notable changes to this project will be documented in this file.
 
 This project follows semantic versioning: **MAJOR.MINOR.PATCH**

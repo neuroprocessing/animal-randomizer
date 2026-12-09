@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from .version import ALGORITHM_VERSION, SOFTWARE_VERSION
+
 
 @dataclass(slots=True)
 class AnimalRecord:
@@ -31,8 +33,8 @@ class StudyMetadata:
 @dataclass(slots=True)
 class ConstraintConfig:
     max_animals_per_cage_per_group: Optional[int] = None
-    minimize_cage_clustering: bool = True
-    weight_balance: bool = True
+    minimize_cage_clustering: bool = False
+    weight_balance: bool = False
 
 
 @dataclass(slots=True)
@@ -44,7 +46,7 @@ class RandomizationConfig:
     block_size: Optional[int] = None
     random_block_sizes: List[int] = field(default_factory=list)
     constraints: ConstraintConfig = field(default_factory=ConstraintConfig)
-    algorithm_version: str = "1.0.0"
+    algorithm_version: str = ALGORITHM_VERSION
 
 
 @dataclass(slots=True)
@@ -81,5 +83,6 @@ class ProjectModel:
     stats: Dict[str, Any] = field(default_factory=dict)
     warnings: List[str] = field(default_factory=list)
     hashes: Dict[str, str] = field(default_factory=dict)
-    software_version: str = "1.2.1rc1"
+    software_version: str = SOFTWARE_VERSION
     build_date: str = field(default_factory=lambda: datetime.now(timezone.utc).date().isoformat())
+    blinding_secret: str | None = field(default=None, repr=False)

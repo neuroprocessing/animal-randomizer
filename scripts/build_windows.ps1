@@ -1,29 +1,50 @@
-# Build Neuroprocessing Randomizer Windows executable
-# Usage:
-#   powershell -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1
 
-$ErrorActionPreference = "Stop"
+[CmdletBinding()]
+param()
 
-$repoRoot = Split-Path -Parent $PSScriptRoot
-Set-Location $repoRoot
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+Push-Location $root
+try {
+    function Invoke-Checked {
+        param([string]$Program, [string[]]$Arguments)
+        & $Program @Arguments
+        if ($LASTEXITCODE -ne 0) { throw "$Program exited with code $LASTEXITCODE" }
+    }
 
-Write-Host "[1/5] Upgrading pip..."
-python -m pip install --upgrade pip
+    $buildPython = Join-Path $root '.venv\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $buildPython)) {
+        Invoke-Checked py @('-3.11', '-m', 'venv', '.venv')
+    }
+    Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
+    Remove-Item Env:PYTHONHOME -ErrorAction SilentlyContinue
+    $env:PYTHONNOUSERSITE = '1'
+    Invoke-Checked $buildPython @('-c', "import sys, platform, sysconfig; assert sys.platform == 'win32' and sys.version_info[:3] == (3, 11, 5) and sysconfig.get_platform() == 'win-amd64' and platform.machine().lower() in ('amd64','x86_64') and sys.prefix != sys.base_prefix")
+    Invoke-Checked $buildPython @('-m', 'pip', '--isolated', 'install', '--disable-pip-version-check', '--only-binary=:all:', '-r', 'requirements-windows-build.txt')
+    Invoke-Checked $buildPython @('-m', 'pip', 'check')
+    Invoke-Checked $buildPython @('-c', "import importlib.metadata as m, pathlib, re; norm=lambda value: re.sub(r'[-_.]+', '-', value).lower(); lock=dict(line.split('==') for line in pathlib.Path('requirements-windows-build.txt').read_text().splitlines() if '==' in line); actual={norm(d.metadata['Name']): d.version for d in m.distributions() if norm(d.metadata['Name']) != 'pip'}; assert actual == {norm(k): v for k,v in lock.items()}, 'Use an isolated build environment containing only the pinned dependencies'")
 
-Write-Host "[2/5] Installing app dependencies..."
-python -m pip install -e .
+    $commit = git rev-parse HEAD 2>$null
+    if ($LASTEXITCODE -eq 0) {
+        $dirty = git status --porcelain --untracked-files=normal
+        if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Build from a clean Git checkout.' }
+        $env:RANDOMIZER_BUILD_COMMIT = $commit.Trim()
+        $env:SOURCE_DATE_EPOCH = (git show -s --format=%ct HEAD).Trim()
+    } else {
+        if (-not $env:RANDOMIZER_BUILD_COMMIT -or -not $env:SOURCE_DATE_EPOCH) {
+            throw 'From a source ZIP, set RANDOMIZER_BUILD_COMMIT and SOURCE_DATE_EPOCH from the source manifest.'
+        }
+    }
 
-Write-Host "[3/5] Installing Windows build dependencies..."
-python -m pip install -r requirements-windows-build.txt
-
-Write-Host "[4/5] Cleaning previous build artifacts..."
-if (Test-Path .\build) { Remove-Item .\build -Recurse -Force }
-if (Test-Path .\dist) { Remove-Item .\dist -Recurse -Force }
-
-Write-Host "[5/5] Building executable with PyInstaller..."
-pyinstaller --noconfirm --clean .\scripts\animal-randomizer.spec
-if ($LASTEXITCODE -ne 0) {
-    throw "PyInstaller build failed with exit code $LASTEXITCODE"
+    $env:PYTHONHASHSEED = '0'
+    foreach ($mode in @('onedir', 'portable')) {
+        $env:RANDOMIZER_BUILD_MODE = $mode
+        Invoke-Checked $buildPython @('-m', 'PyInstaller', '--noconfirm', '--workpath', "build\windows-$mode", '--distpath', 'dist', 'scripts\animal-randomizer.spec')
+    }
+    Get-FileHash -Algorithm SHA256 -LiteralPath @(
+        'dist\NeuroprocessingRandomizer-Portable.exe',
+        'dist\NeuroprocessingRandomizer\NeuroprocessingRandomizer.exe'
+    )
+} finally {
+    Pop-Location
 }
-
-Write-Host "Build complete. Output folder: .\dist\NeuroprocessingRandomizer"

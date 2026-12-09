@@ -1,5 +1,5 @@
 #define MyAppName "Neuroprocessing Randomizer"
-#define MyAppVersion "1.2.1-rc1"
+#define MyAppVersion "1.2.2-rc1"
 #define MyAppPublisher "Neuroprocessing"
 #define MyAppURL "https://github.com/neuroprocessing/animal-randomizer"
 #define MyAppExeName "NeuroprocessingRandomizer.exe"
@@ -19,7 +19,7 @@ DefaultGroupName=Neuroprocessing Randomizer
 DisableProgramGroupPage=yes
 LicenseFile=LICENSE
 OutputDir=dist\installer
-OutputBaseFilename=NeuroprocessingRandomizer-Setup-v1.2.1-rc1
+OutputBaseFilename=NeuroprocessingRandomizer-Setup-v1.2.2-rc1
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern

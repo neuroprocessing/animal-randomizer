@@ -1,62 +1,33 @@
-# User Quick Guide
 
-## Startup Flow
+# User guide
 
-1. Launch app (`animal-randomizer-gui`).
-2. Review Welcome window (team, citation, support).
-3. Click `Enter Application`.
+## Prepare the study
 
-## Core Workflow
+Import a CSV or XLSX file with an `Animal ID` column, or create and edit rows in the desktop wizard. Every animal needs a unique identifier. Preserve leading zeros by formatting spreadsheet identifiers as text. Optional columns include `Sex`, `Cage`, `Weight`, and `Age`. Use consistent weight units and a consistent age scale throughout a study. Weight must be positive and age non-negative when present.
 
-1. Create Study metadata.
-2. Import animals from CSV/XLSX, or generate list automatically.
-3. Configure groups, method, and constraints.
-4. Run randomization and review warnings/hashes.
-5. Export allocation/report/project files.
+Use at least two distinct group names. The number of animals must be at least the number of groups. A cage limit requires a cage identifier for each animal. Prefer consistent cage spelling and case. A configured weight preference requires observed weights. A cage-clustering preference requires cages.
 
-## Fast Animal List Generation
+## Choose a method
 
-In `Import Animals`, use `Auto Generate Animal List` with:
+| Method | Allocation |
+| --- | --- |
+| Simple | Seeded search order with near-equal group sizes. Totals are restricted by the balance rule. |
+| Balanced | Prioritizes groups with fewer animals during search. |
+| Stratified | Enforces balance within each combination of selected values. Age uses observed values and weight strata use bins of width five in the supplied units. |
+| Block | Shuffles the ordered input using the seed, then uses a fixed block size or draws sizes from the configured list. Each configured size must be a positive multiple of the group count. A shorter final block is retained and balanced. |
 
-- number of animals
-- ID prefix/start/padding
-- species
-- sex pattern (alternating/all male/all female/unknown)
-- default stable fields (strain/source/cage/arrival date)
+Overall group sizes and the configured global cage limit apply to every method. Stratified and block allocations also balance within their partitions. Weight and cage-clustering preferences guide the search. They do not establish an optimum or uniform sampling. Leave unused strategy fields empty in the CLI. The GUI disables controls outside the selected strategy.
 
-Generated rows stay editable.
+## Run and review
 
-## Input Rules
+Use the allocation and QC summaries to review group sizes, weights, effect sizes, and warnings. An undefined weight SD or Cohen’s d is shown as undefined. A failed search can report either proven infeasibility for the selected partitions or budget exhaustion with unknown feasibility. Both outcomes leave the run without an allocation.
 
-- Required: `Animal ID` (unique)
-- `Sex`: `M/F/Male/Female` (case-insensitive), unknown allowed
-- `Weight`: numeric > 0
-- `Age`: numeric
-- `Date of arrival`: calendar selector, saved as `YYYY-MM-DD`
-- `Species` and `Sex`: dropdown + editable text
+Use **File → Open Saved Results** to review and export a saved snapshot, including historical projects. The saved software and allocation versions identify the applicable behavior. A historical seed entered into a new allocation can produce different assignments.
 
-## Export Outputs
+## Save and share
 
-- `allocation.csv` (Excel-friendly UTF-8 BOM)
-- `allocation.xlsx`
-- `allocation.tsv` (Origin/general pipelines)
-- `allocation_grouped_for_prism.csv`
-- `allocation_weights_for_prism.csv`
-- `allocation_blinded.csv`
-- `allocation_blinding_key.csv`
-- `allocation_report.html`
-- `study.nprj`
+Use **Export Restricted Files** to save CSV, XLSX, TSV, Prism-friendly tables, the HTML report, and the `.nprj` project, along with a key for a current blinded allocation. This folder contains unblinded study data. Use **Export Blinded CSV** to write the experimenter-facing table to a separate destination. It contains blind IDs and coded groups in blind-ID order.
 
-After export, the app shows an Export Summary window with:
+During active blinding, restrict access to the original input, seed, configuration, full allocation, report, project, and key. The project contains plaintext data and the random secret that keeps blind codes stable when the project is reopened. Preserve this private snapshot for repeat export. Historical projects without saved blinding material can still be exported as restricted results.
 
-- file-type guidance
-- method-specific article wording guidance
-
-## QC Gate
-
-Before randomization, the app checks required fields based on selected strategy/constraints.
-Examples:
-
-- stratifying by `sex` requires sex values
-- weight balancing requires weight values
-- cage balancing/limits require cage values
+See the [synthetic CLI example](../README.md#try-a-synthetic-study).

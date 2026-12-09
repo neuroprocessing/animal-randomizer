@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from tempfile import NamedTemporaryFile
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Dict
@@ -21,7 +22,16 @@ def save_project(project: ProjectModel, path: str | Path) -> None:
     path = Path(path)
     if path.suffix.lower() != ".nprj":
         path = path.with_suffix(".nprj")
-    path.write_text(json.dumps(payload, indent=2, ensure_ascii=True), encoding="utf-8")
+    serialized = json.dumps(payload, indent=2, ensure_ascii=True)
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            handle.write(serialized)
+            handle.close()
+            temporary.replace(path)
+        finally:
+            handle.close()
+            temporary.unlink(missing_ok=True)
 
 
 def load_project(path: str | Path) -> ProjectModel:
@@ -30,7 +40,11 @@ def load_project(path: str | Path) -> ProjectModel:
     metadata = StudyMetadata(**payload["metadata"])
     animals = [AnimalRecord(**x) for x in payload.get("animals", [])]
     c = payload.get("config", {})
-    constraints = ConstraintConfig(**c.get("constraints", {}))
+    algorithm_version = c.get("algorithm_version", "1.0.0")
+    constraint_values = c.get("constraints", {})
+    if algorithm_version == "1.0.0":
+        constraint_values = {"weight_balance": True, "minimize_cage_clustering": True, **constraint_values}
+    constraints = ConstraintConfig(**constraint_values)
     config = RandomizationConfig(
         method=c["method"],
         group_names=list(c["group_names"]),
@@ -39,7 +53,7 @@ def load_project(path: str | Path) -> ProjectModel:
         block_size=c.get("block_size"),
         random_block_sizes=list(c.get("random_block_sizes", [])),
         constraints=constraints,
-        algorithm_version=c.get("algorithm_version", "1.0.0"),
+        algorithm_version=algorithm_version,
     )
 
     model = ProjectModel(
@@ -54,5 +68,6 @@ def load_project(path: str | Path) -> ProjectModel:
         hashes=payload.get("hashes", {}),
         software_version=payload.get("software_version", "1.2.1rc1"),
         build_date=payload.get("build_date", ""),
+        blinding_secret=payload.get("blinding_secret"),
     )
     return model

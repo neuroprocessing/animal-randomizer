@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from pathlib import Path
-import random
+import hmac
+import secrets
 from typing import Any, Dict, List
 
 import pandas as pd
@@ -19,7 +20,6 @@ def animals_from_dataframe(df: pd.DataFrame) -> List[AnimalRecord]:
     candidates = [c for c in required if c in available]
     if not candidates:
         raise ValueError("Input file must include an Animal ID column")
-    col = candidates[0]
     if len(candidates) > 1:
         canonical = df[candidates].fillna("").astype(str).apply(lambda s: s.str.strip())
         if not canonical.apply(lambda row: len({value for value in row if value}) <= 1, axis=1).all():
@@ -27,16 +27,18 @@ def animals_from_dataframe(df: pd.DataFrame) -> List[AnimalRecord]:
 
     rows: List[AnimalRecord] = []
     for _, row in df.iterrows():
+        ids = [str(row[column]).strip() for column in candidates if not pd.isna(row[column])]
+        animal_id = next((value for value in ids if value), "")
         rows.append(
             AnimalRecord(
-                animal_id=str(row.get(col, "")).strip(),
+                animal_id=animal_id,
                 sex=(
                     None
                     if pd.isna(row.get("Sex"))
                     else normalize_sex_value(str(row.get("Sex")))
                 ),
-                weight=(None if pd.isna(row.get("Weight")) else float(row.get("Weight"))),
-                age=(None if pd.isna(row.get("Age")) else float(row.get("Age"))),
+                weight=(None if pd.isna(row.get("Weight")) or row.get("Weight") == "" else float(row.get("Weight"))),
+                age=(None if pd.isna(row.get("Age")) or row.get("Age") == "" else float(row.get("Age"))),
                 cage=(None if pd.isna(row.get("Cage")) else str(row.get("Cage"))),
                 strain=(None if pd.isna(row.get("Strain")) else str(row.get("Strain"))),
                 species=(None if pd.isna(row.get("Species")) else str(row.get("Species"))),
@@ -51,9 +53,9 @@ def animals_from_dataframe(df: pd.DataFrame) -> List[AnimalRecord]:
 def import_animals(path: str | Path) -> List[AnimalRecord]:
     path = Path(path)
     if path.suffix.lower() == ".csv":
-        df = pd.read_csv(path)
+        df = pd.read_csv(path, dtype=str, keep_default_na=False)
     elif path.suffix.lower() in {".xlsx", ".xls"}:
-        df = pd.read_excel(path)
+        df = pd.read_excel(path, dtype=str, keep_default_na=False)
     else:
         raise ValueError("Only CSV and Excel imports are supported")
     return animals_from_dataframe(df)
@@ -89,6 +91,16 @@ def build_allocation_dataframe(
     return merged
 
 
+def _write_xlsx(frame: pd.DataFrame, path: Path) -> None:
+    with pd.ExcelWriter(path, engine="openpyxl") as writer:
+        frame.to_excel(writer, index=False)
+        for sheet in writer.sheets.values():
+            for row in sheet.iter_rows():
+                for cell in row:
+                    if cell.data_type in {"f", "e"}:
+                        cell.data_type = "s"
+
+
 def export_assignments(
     assignments: List[AssignmentRecord],
     path: str | Path,
@@ -99,7 +111,7 @@ def export_assignments(
     if path.suffix.lower() == ".csv":
         frame.to_csv(path, index=False, encoding="utf-8-sig")
     elif path.suffix.lower() == ".xlsx":
-        frame.to_excel(path, index=False)
+        _write_xlsx(frame, path)
     elif path.suffix.lower() in {".tsv", ".txt"}:
         frame.to_csv(path, index=False, sep="\t", encoding="utf-8")
     else:
@@ -113,55 +125,55 @@ def assignments_to_dict(assignments: List[AssignmentRecord]) -> List[Dict[str, A
 def export_blinding_files(
     assignments: List[AssignmentRecord],
     output_dir: str | Path,
-    seed: int,
+    seed: int | None = None,
     stem: str = "allocation",
+    *,
+    secret: str | None = None,
+    key_dir: str | Path | None = None,
+    blinded_only: bool = False,
 ) -> Dict[str, Path]:
+    """Export a coded table and, optionally, its restricted key.
+
+    Supply the saved project's secret for repeatable exports. Legacy callers
+    passing only a seed receive a fresh, independent mapping per call.
     """
-    Export blinded allocation and unblinded key files using deterministic shuffling.
-    """
+    if not assignments:
+        raise ValueError("Blinding requires a completed allocation.")
+    if secret is None and seed is None:
+        raise ValueError("A saved project blinding secret is required.")
+    key = bytes.fromhex(secret) if secret is not None else secrets.token_bytes(32)
+    if len(key) != 32:
+        raise ValueError("Invalid project blinding secret.")
+
+    def code(domain: str, value: str) -> str:
+        return hmac.digest(key, f"{domain}:{value}".encode("utf-8"), "sha256").hex()
+
+    groups = sorted({row.group for row in assignments}, key=lambda group: code("group", group))
+    group_codes = {group: f"T{i}" for i, group in enumerate(groups, 1)}
+    key_rows = [
+        {
+            "Animal_ID": row.animal_id,
+            "Group": row.group,
+            "Blind_ID": f"BLD_{code('animal', row.animal_id)[:32]}",
+            "Blind_Group_Code": group_codes[row.group],
+        }
+        for row in assignments
+    ]
+    table = pd.DataFrame(key_rows).sort_values("Blind_ID")
+    if not table["Blind_ID"].is_unique:
+        raise ValueError("The allocation contains duplicate blind IDs.")
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-
-    rng = random.Random(seed + 9173)
-    animal_ids = sorted({row.animal_id for row in assignments})
-    groups = sorted({row.group for row in assignments})
-
-    blind_labels = [f"BLD_{i:04d}" for i in range(1, len(animal_ids) + 1)]
-    rng.shuffle(blind_labels)
-    animal_to_blind = dict(zip(animal_ids, blind_labels))
-
-    group_codes = [f"T{i+1}" for i in range(len(groups))]
-    rng.shuffle(group_codes)
-    group_to_code = dict(zip(groups, group_codes))
-
-    blinded_rows: list[dict[str, str]] = []
-    key_rows: list[dict[str, str]] = []
-    for row in assignments:
-        blinded_rows.append(
-            {
-                "Animal_ID": row.animal_id,
-                "Blind_ID": animal_to_blind[row.animal_id],
-                "Blind_Group_Code": group_to_code[row.group],
-            }
-        )
-        key_rows.append(
-            {
-                "Animal_ID": row.animal_id,
-                "Group": row.group,
-                "Blind_ID": animal_to_blind[row.animal_id],
-                "Blind_Group_Code": group_to_code[row.group],
-            }
-        )
-
     blinded_path = output_dir / f"{stem}_blinded.csv"
-    key_path = output_dir / f"{stem}_blinding_key.csv"
-    pd.DataFrame(blinded_rows).to_csv(blinded_path, index=False, encoding="utf-8-sig")
-    pd.DataFrame(key_rows).to_csv(key_path, index=False, encoding="utf-8-sig")
-
-    return {
-        "blinded": blinded_path,
-        "blinding_key": key_path,
-    }
+    paths = {"blinded": blinded_path}
+    if not blinded_only:
+        restricted = Path(key_dir) if key_dir is not None else output_dir
+        restricted.mkdir(parents=True, exist_ok=True)
+        key_path = restricted / f"{stem}_RESTRICTED_blinding_key.csv"
+        table.to_csv(key_path, index=False, encoding="utf-8-sig")
+        paths["blinding_key"] = key_path
+    table[["Blind_ID", "Blind_Group_Code"]].to_csv(blinded_path, index=False, encoding="utf-8-sig")
+    return paths
 
 
 def export_interop_bundle(
@@ -187,7 +199,7 @@ def export_interop_bundle(
     weights_grouped_path = output_dir / f"{stem}_weights_for_prism.csv"
 
     long_df.to_csv(csv_path, index=False, encoding="utf-8-sig")
-    long_df.to_excel(xlsx_path, index=False)
+    _write_xlsx(long_df, xlsx_path)
     long_df.to_csv(tsv_path, index=False, sep="\t", encoding="utf-8")
 
     grouped_ids = (
