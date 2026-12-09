@@ -247,11 +247,11 @@
           designed for scientific rigor, auditability, and practical lab workflows.
         </p>
         <div class="badges">
-          <span class="badge">Current: v1.2.1-rc1 (Release candidate)</span>
+          <span class="badge">v1.2.2-rc2 · Algorithm 2.0.0</span>
           <span class="badge">CLI + PyQt6 Wizard GUI</span>
           <span class="badge">Welcome Window + Help System</span>
           <span class="badge">Auto Animal List Generator</span>
-          <span class="badge">.nprj Project Format</span>
+          <span class="badge">Saved allocation review</span>
           <span class="badge">SHA256 Integrity Hashing</span>
           <span class="badge">QC Gate + Blinding Workflow</span>
           <span class="badge">HTML Report Export</span>
@@ -270,7 +270,7 @@
           </article>
           <article class="card">
             <h3>Bias Controls</h3>
-            <p>Cage-aware constraints, weight-bin balancing, and stratification by sex, cage, weight, and age.</p>
+            <p>Verified overall and within-partition balance, a global cage limit, and heuristic weight and cage-clustering preferences.</p>
           </article>
           <article class="card">
             <h3>Validation Stats</h3>
@@ -278,11 +278,11 @@
           </article>
           <article class="card">
             <h3>Reproducibility</h3>
-            <p>User-defined or auto seed, deterministic hashes for input/config/output, and JSON audit trail.</p>
+            <p>Use the same ordered inputs, normalized configuration, seed, and algorithm version for replay. Historical seeds can yield different assignments in 2.0.0.</p>
           </article>
           <article class="card">
             <h3>QC and Blinding</h3>
-            <p>Pre-run QC gate validates required metadata from selected strategy, with blinded and key-based export files.</p>
+            <p>Required metadata is validated before allocation. The blinded CSV uses independently generated material persisted in the restricted snapshot.</p>
           </article>
           <article class="card">
             <h3>Outputs</h3>
@@ -319,29 +319,27 @@ pip install -e .</pre>
           </div>
           <div class="block" id="usage">
             <h3>CLI Quick Start</h3>
-            <pre>animal-randomizer \
-  --input examples/example_dataset.csv \
-  --study-id NP-2026-001 \
-  --title "Cognitive Rescue Pilot" \
-  --researcher "Dr. N. Process" \
-  --institution "Neuroprocessing Lab" \
+            <pre>mkdir restricted blinded
+animal-randomizer \
+  --input examples/synthetic_animals.csv \
+  --study-id SYN-DEMO \
+  --title "Synthetic allocation example" \
   --method stratified \
-  --groups Control,DrugA,DrugB \
-  --stratify-by sex,cage,weight \
-  --random-block-sizes 4,6,8 \
+  --groups Control,Comparison \
+  --stratify-by age \
   --max-cage-per-group 1 \
   --seed 20260217 \
   --export-bundle \
-  --out-alloc examples/example_allocation.csv \
-  --out-report examples/example_report.html \
-  --out-project examples/example_project.nprj</pre>
+  --out-alloc restricted/allocation.csv \
+  --out-report restricted/allocation_report.html \
+  --out-project restricted/study.nprj --blinded-dir blinded</pre>
             <p style="margin-top:8px;">GUI launch: <code>animal-randomizer-gui</code></p>
           </div>
           <div class="block">
             <h3>Windows Release</h3>
             <pre>powershell -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1</pre>
             <pre>& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" ".\scripts\installer.iss"</pre>
-            <p>The generated app includes branded icon/splash assets and installer packaging support.</p>
+            <p>Builds produce an unsigned portable executable and an onedir distribution. Public binary redistribution is pending license and corresponding-source review.</p>
           </div>
         </div>
 
@@ -350,9 +348,9 @@ pip install -e .</pre>
           <ul class="info-list">
             <li><strong>Name:</strong> Neuroprocessing Randomizer</li>
             <li><strong>Tagline:</strong> Reproducible Animal Group Allocation</li>
-            <li><strong>Status:</strong> Production Release</li>
-            <li><strong>Version:</strong> 1.2.0</li>
-            <li><strong>License:</strong> MIT</li>
+            <li><strong>Status:</strong> Release candidate</li>
+            <li><strong>Version:</strong> 1.2.2-rc2</li>
+            <li><strong>License:</strong> GPL-3.0-only</li>
             <li><strong>Organization:</strong> Neuroprocessing</li>
           </ul>
           <ul class="info-list" style="margin-top:12px;">
@@ -369,7 +367,7 @@ pip install -e .</pre>
   <footer>
     <div class="container">
       <p>
-        &copy; 2026 Neuroprocessing. Neuroprocessing Randomizer is released under the MIT License.
+        &copy; 2026 Neuroprocessing. Neuroprocessing Randomizer is licensed under GPL-3.0-only.
         <br />Maintainer: Ali Mirzakhani • Open Neuroscience Systems Lab
       </p>
     </div>

@@ -1,0 +1,3 @@
+# Validation
+
+Run the regression suite from a clean environment with python -m pytest -q. For the independently implemented small-case oracle, simulation and resource measurement, set PYTHONPATH to src and run python validation/qualification.py output --draws 512. The simulator uses fixed synthetic cohorts and independent reference methods. Its intervals describe Monte Carlo uncertainty within those cohorts. See the [archive of RC1 checks](release_validation.md) for prior evidence. Read the RC2 qualification evidence to assess the actual candidate, including the frozen checks and independent Windows gate.

@@ -6,10 +6,10 @@ authors:
   - family-names: "Mirzakhani"
     given-names: "Ali"
     orcid: "https://orcid.org/0009-0002-5056-2792"
-version: "1.2.1-rc1"
+version: "1.2.2-rc2"
 type: software
 repository-code: "https://github.com/neuroprocessing/animal-randomizer"
-url: "https://github.com/neuroprocessing/animal-randomizer"
+url: "https://neuroprocessing.org"
 keywords:
   - neuroscience
   - animal studies

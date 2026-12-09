@@ -1,0 +1,15 @@
+
+Animal ID,Sex,Weight,Age,Cage,Condition/Notes
+SYN-001,F,201,8,SYN-C01,Fabricated example
+SYN-002,M,204,8,SYN-C01,Fabricated example
+SYN-003,F,207,9,SYN-C02,Fabricated example
+SYN-004,M,210,9,SYN-C02,Fabricated example
+SYN-005,F,213,10,SYN-C03,Fabricated example
+SYN-006,M,216,10,SYN-C03,Fabricated example
+SYN-007,F,219,8,SYN-C04,Fabricated example
+SYN-008,M,222,8,SYN-C04,Fabricated example
+SYN-009,F,225,9,SYN-C05,Fabricated example
+SYN-010,M,228,9,SYN-C05,Fabricated example
+SYN-011,F,231,10,SYN-C06,Fabricated example
+SYN-012,M,234,10,SYN-C06,Fabricated example
+SYN-013,F,237,10,SYN-C07,Fabricated example

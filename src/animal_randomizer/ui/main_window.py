@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+from html import escape
 from pathlib import Path
 
 from PyQt6.QtCore import QDate, Qt
@@ -32,19 +33,19 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..io_handlers import export_assignments, export_interop_bundle, import_animals
+from ..io_handlers import export_blinding_files, export_interop_bundle, import_animals
 from ..models import AnimalRecord, ConstraintConfig, ProjectModel, RandomizationConfig, StudyMetadata
-from ..project_io import save_project
+from ..project_io import load_project, save_project
 from ..report import generate_html_report
 from ..service import RandomizerService
 from ..validation import normalize_sex_value
+from ..version import ALGORITHM_VERSION, RELEASE_VERSION
 
 
 class ExportSummaryDialog(QDialog):
     def __init__(
         self,
         parent: QWidget | None,
-        method: str,
         output_dir: Path,
         files: list[tuple[str, Path]],
     ) -> None:
@@ -61,68 +62,25 @@ class ExportSummaryDialog(QDialog):
 
         info = QTextBrowser()
         info.setOpenExternalLinks(True)
-        info.setHtml(self._build_html(method, files))
+        info.setHtml(self._build_html(files))
         layout.addWidget(info)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
         buttons.accepted.connect(self.accept)
         layout.addWidget(buttons)
 
-    def _build_html(self, method: str, files: list[tuple[str, Path]]) -> str:
+    def _build_html(self, files: list[tuple[str, Path]]) -> str:
         files_html = "".join(
-            f"<li><b>{label}</b>: <code>{path.name}</code></li>" for label, path in files
+            f"<li><b>{escape(label)}</b>: <code>{escape(path.name)}</code></li>" for label, path in files
         )
-        method_help = self._article_guidance(method)
-
         return f"""
-        <h3>Generated Files</h3>
+        <h3>Generated files</h3>
         <ul>{files_html}</ul>
-
-        <h3>File Type Help</h3>
-        <ul>
-          <li><b>CSV/XLSX</b>: primary allocation tables for Excel and lab records.</li>
-          <li><b>TSV</b>: tab-delimited format for Origin and generic analysis pipelines.</li>
-          <li><b>Prism grouped CSVs</b>: direct group-wise import for GraphPad Prism analysis/plots.</li>
-          <li><b>Blinded CSV</b>: experimenter-facing file with blind IDs and coded groups.</li>
-          <li><b>Blinding Key CSV</b>: restricted file mapping blind codes back to true groups.</li>
-          <li><b>HTML report</b>: human-readable summary with seed, hashes, assignments, and warnings.</li>
-          <li><b>.nprj</b>: full reproducibility snapshot (metadata, config, logs, results).</li>
-        </ul>
-
-        <h3>How to Use in Article (Method-Specific)</h3>
-        <p>{method_help}</p>
-        <p>
-          Recommended manuscript elements: randomization method, constraints, seed,
-          software version, algorithm version, and integrity hashes from the report.
-        </p>
+        <p>Keep this folder, the source dataset, and the seed restricted during
+        active blinding. Use Export Blinded CSV for the experimenter-facing file.</p>
+        <p>The report records the allocation method, configuration, versions, seed,
+        hashes, and QC results for use after unblinding.</p>
         """
-
-    def _article_guidance(self, method: str) -> str:
-        m = method.lower().strip()
-        if m == "simple":
-            return (
-                "Animals were allocated using simple randomization with a fixed seed. "
-                "Report the seed and software version to ensure reproducibility."
-            )
-        if m == "balanced":
-            return (
-                "Animals were allocated using balanced randomization to maintain near-equal "
-                "group sizes while preserving randomness."
-            )
-        if m == "stratified":
-            return (
-                "Animals were allocated using stratified randomization across selected factors "
-                "(e.g., sex/cage/weight/age) to reduce confounding imbalance."
-            )
-        if m == "block":
-            return (
-                "Animals were allocated using block randomization with configured block size rules "
-                "to maintain temporal/allocation balance."
-            )
-        return (
-            "Animals were allocated using a reproducible randomization workflow with documented "
-            "configuration, seed, and integrity checks."
-        )
 
 
 class MainWindow(QMainWindow):
@@ -131,7 +89,8 @@ class MainWindow(QMainWindow):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Neuroprocessing Randomizer")
+        self.setWindowTitle(f"Neuroprocessing Randomizer {RELEASE_VERSION} | Algorithm {ALGORITHM_VERSION}")
+        self.menuBar().addMenu("File").addAction("Open Saved Results", self.open_saved_results)
         self.resize(1320, 820)
 
         self.dark = True
@@ -437,15 +396,15 @@ class MainWindow(QMainWindow):
         self.method.setToolTip("balanced is usually the safest default.")
         self.seed = QLineEdit("")
         self.seed.setPlaceholderText("Optional integer seed, e.g. 20260218")
-        self.seed.setToolTip("Same seed + same input = same assignments.")
+        self.seed.setToolTip("Repeat with the same ordered inputs, configuration, seed, and algorithm version.")
         self.stratify_by = QLineEdit("sex,cage,weight")
         self.stratify_by.setPlaceholderText("sex,cage,weight")
         self.stratify_by.setToolTip("Allowed fields: sex,cage,weight,age")
         self.block_size = QSpinBox()
         self.block_size.setRange(0, 500)
-        self.block_size.setToolTip("0 disables fixed block mode.")
-        self.random_block_sizes = QLineEdit("4,6,8")
-        self.random_block_sizes.setPlaceholderText("4,6,8")
+        self.block_size.setToolTip("Use 0 for random block sizes. Leave both blank to use the group count.")
+        self.random_block_sizes = QLineEdit()
+        self.random_block_sizes.setPlaceholderText("Multiples of the group count")
         self.random_block_sizes.setToolTip("Comma-separated integer block sizes.")
         self.max_cage = QSpinBox()
         self.max_cage.setRange(0, 20)
@@ -475,9 +434,20 @@ class MainWindow(QMainWindow):
         grid.addWidget(self.minimize_cage, 7, 1)
         grid.addWidget(self.weight_balance, 8, 1)
 
+        self.method.currentTextChanged.connect(self._update_method_controls)
+        self.block_size.valueChanged.connect(self._update_method_controls)
+        self.random_block_sizes.textChanged.connect(self._update_method_controls)
+        self._update_method_controls()
+
         layout.addLayout(grid)
         layout.addStretch()
         return page
+
+    def _update_method_controls(self) -> None:
+        method = self.method.currentText()
+        self.stratify_by.setEnabled(method == "stratified")
+        self.block_size.setEnabled(method == "block" and not self.random_block_sizes.text().strip())
+        self.random_block_sizes.setEnabled(method == "block" and not self.block_size.value())
 
     def _build_run_page(self) -> QWidget:
         page = self._card()
@@ -500,8 +470,11 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(18, 18, 18, 18)
 
-        layout.addWidget(self._build_section_header("Review and Export", "Inspect assignments and export all study artifacts."))
+        layout.addWidget(self._build_section_header("Review and Export", "Assignments shown here are restricted during active blinding."))
 
+        self.result_summary = QLabel()
+        self.result_summary.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(self.result_summary)
         self.assignments_table = QTableWidget()
         self.assignments_table.setColumnCount(2)
         self.assignments_table.setHorizontalHeaderLabels(["Animal ID", "Group"])
@@ -509,9 +482,13 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.assignments_table)
 
         actions = QHBoxLayout()
-        self.export_btn = QPushButton("Export Allocation + Report + Project")
+        self.export_btn = QPushButton("Export Restricted Files")
         self.export_btn.clicked.connect(self.export_outputs)
         actions.addWidget(self.export_btn)
+        self.blinded_btn = QPushButton("Export Blinded CSV")
+        self.blinded_btn.clicked.connect(self.export_blinded)
+        self.blinded_btn.setEnabled(False)
+        actions.addWidget(self.blinded_btn)
         actions.addStretch()
         layout.addLayout(actions)
         return page
@@ -825,53 +802,54 @@ class MainWindow(QMainWindow):
                 item = self.animals_table.item(r, c)
                 return "" if item is None else item.text().strip()
 
-            animal_id = _cell(0)
-            if not animal_id:
+            cells = [_cell(column) for column in range(self.animals_table.columnCount())]
+            if not any(cells):
                 continue
-            weight_text = _cell(2)
-            age_text = _cell(3)
+            animal_id, sex_text, weight_text, age_text, cage, strain, species, notes, source, arrival = cells
+            if not animal_id:
+                raise ValueError(f"Missing Animal ID at row {r + 1}.")
             try:
-                sex_value = normalize_sex_value(_cell(1) or None)
+                sex_value = normalize_sex_value(sex_text)
             except ValueError as exc:
                 raise ValueError(f"Invalid sex value at row {r + 1}: {_cell(1)}") from exc
-            rows.append(
-                AnimalRecord(
-                    animal_id=animal_id,
-                    sex=sex_value,
-                    weight=float(weight_text) if weight_text else None,
-                    age=float(age_text) if age_text else None,
-                    cage=_cell(4) or None,
-                    strain=_cell(5) or None,
-                    species=_cell(6) or None,
-                    notes=_cell(7) or None,
-                    source=_cell(8) or None,
-                    date_of_arrival=_cell(9) or None,
-                )
-            )
+            try:
+                weight = float(weight_text) if weight_text else None
+                age = float(age_text) if age_text else None
+            except ValueError as exc:
+                raise ValueError(f"Weight and age must be numeric at row {r + 1}.") from exc
+            rows.append(AnimalRecord(
+                animal_id, sex_value, weight, age,
+                cage or None, strain or None, species or None, notes or None, source or None, arrival or None,
+            ))
         return rows
 
     def _build_project_from_ui(self) -> ProjectModel:
         animals = self._collect_animals_from_table()
-        groups = [x.strip() for x in self.groups.text().split(",") if x.strip()]
-        if not groups:
-            raise ValueError("At least one group name is required")
+        groups = self.groups.text().split(",")
         if not animals:
-            raise ValueError("At least one animal is required")
+            raise ValueError("At least one animal is required.")
 
+        method = self.method.currentText()
         seed_text = self.seed.text().strip()
-        stratify = [x.strip() for x in self.stratify_by.text().split(",") if x.strip()]
-
-        try:
-            random_blocks = [int(x.strip()) for x in self.random_block_sizes.text().split(",") if x.strip()]
-        except ValueError as exc:
-            raise ValueError("Random block sizes must be comma-separated integers") from exc
+        stratify = self.stratify_by.text().split(",") if method == "stratified" else []
+        random_blocks = []
+        fixed_block = None
+        if method == "block":
+            block_text = self.random_block_sizes.text().strip()
+            if block_text:
+                try:
+                    random_blocks = [int(value) for value in block_text.split(",")]
+                except ValueError as exc:
+                    raise ValueError("Random block sizes must be comma-separated integers.") from exc
+            else:
+                fixed_block = self.block_size.value() or len(groups)
 
         cfg = RandomizationConfig(
-            method=self.method.currentText(),
+            method=method,
             group_names=groups,
             seed=int(seed_text) if seed_text else None,
             stratify_by=stratify,
-            block_size=self.block_size.value() or None,
+            block_size=fixed_block,
             random_block_sizes=random_blocks,
             constraints=ConstraintConfig(
                 max_animals_per_cage_per_group=self.max_cage.value() or None,
@@ -889,73 +867,95 @@ class MainWindow(QMainWindow):
 
     def run_randomization(self) -> None:
         try:
-            self.project = self._build_project_from_ui()
-            artifacts = RandomizerService().run(self.project)
-        except Exception as exc:
+            project = self._build_project_from_ui()
+            RandomizerService().run(project)
+        except (ValueError, OSError) as exc:
             QMessageBox.critical(self, "Randomization failed", str(exc))
             return
 
-        self.run_summary.clear()
-        self.run_summary.append(f"Seed: {artifacts.seed}")
-        self.run_summary.append(f"Input hash: {artifacts.hashes.get('input_hash')}")
-        self.run_summary.append(f"Config hash: {artifacts.hashes.get('config_hash')}")
-        self.run_summary.append(f"Output hash: {artifacts.hashes.get('output_hash')}")
-        self.run_summary.append("\nWarnings:")
-        if artifacts.warnings:
-            for warning in artifacts.warnings:
-                self.run_summary.append(f"- {warning}")
-        else:
-            self.run_summary.append("- None")
+        self._show_results(project)
 
-        self.assignments_table.setRowCount(len(self.project.assignments))
-        for i, row in enumerate(self.project.assignments):
-            self.assignments_table.setItem(i, 0, QTableWidgetItem(row.animal_id))
-            self.assignments_table.setItem(i, 1, QTableWidgetItem(row.group))
+    def open_saved_results(self) -> None:
+        filename, _ = QFileDialog.getOpenFileName(self, "Open restricted project", "", "Projects (*.nprj)")
+        if not filename:
+            return
+        try:
+            project = load_project(filename)
+            if not project.assignments:
+                raise ValueError("This project has no saved allocation.")
+        except (ValueError, OSError, TypeError, KeyError) as exc:
+            QMessageBox.critical(self, "Could not open project", str(exc))
+            return
+        self._show_results(project)
+
+    def _show_results(self, project: ProjectModel) -> None:
+        self.project = project
+        historical = project.config.algorithm_version != ALGORITHM_VERSION
+        lines = [
+            f"Software {project.software_version} | Algorithm {project.config.algorithm_version}",
+            f"{len(project.assignments)} allocations | {project.config.method.title()}",
+        ]
+        if historical:
+            lines.append("Historical results. A new run can produce different assignments from the same seed.")
+        lines.append("")
+        for group, qc in project.stats.get("groups", {}).items():
+            sd = qc.get("weight_sd")
+            lines.append(f"{group}: N={qc.get('n')}, weight SD={sd if sd is not None else 'undefined'}")
+        lines.extend(["", "QC warnings", *(project.warnings or ["None"])])
+        self.run_summary.setPlainText("\n".join(lines))
+        self.result_summary.setText(lines[0] + " | " + lines[1])
+        self.result_summary.setToolTip("\n".join(lines))
+        self.blinded_btn.setEnabled(bool(project.blinding_secret) and not historical)
+
+        self.assignments_table.setRowCount(len(project.assignments))
+        for index, row in enumerate(project.assignments):
+            self.assignments_table.setItem(index, 0, QTableWidgetItem(row.animal_id))
+            self.assignments_table.setItem(index, 1, QTableWidgetItem(row.group))
 
         self._set_step(4)
-        self.statusBar().showMessage(f"Run complete. Seed={self.project.config.seed}")
+        self.statusBar().showMessage("Allocation and QC available. Keep unblinded results restricted.")
+
+    def export_blinded(self) -> None:
+        project = self.project
+        if project is None or not project.blinding_secret or project.config.algorithm_version != ALGORITHM_VERSION:
+            return
+        folder = QFileDialog.getExistingDirectory(self, "Choose a separate folder for the blinded CSV")
+        if not folder:
+            return
+        try:
+            export_blinding_files(project.assignments, folder, secret=project.blinding_secret, blinded_only=True)
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "Blinded export failed", str(exc))
+            return
+        self.statusBar().showMessage("Blinded CSV saved. Keep the restricted project and unblinding key private.")
 
     def export_outputs(self) -> None:
-        if self.project is None or not self.project.assignments:
-            QMessageBox.warning(self, "No results", "Run randomization first")
+        project = self.project
+        if project is None or not project.assignments:
+            QMessageBox.warning(self, "No results", "Run randomization or open a saved allocation first.")
             return
 
-        folder = QFileDialog.getExistingDirectory(self, "Choose output folder")
+        folder = QFileDialog.getExistingDirectory(self, "Choose a private folder for restricted files")
         if not folder:
             return
 
         out_dir = Path(folder)
-        export_assignments(self.project.assignments, out_dir / "allocation.csv", animals=self.project.animals)
-        bundle = export_interop_bundle(
-            self.project.assignments,
-            animals=self.project.animals,
-            output_dir=out_dir,
-            stem="allocation",
-            seed=self.project.config.seed,
-        )
-        report_path = generate_html_report(self.project, out_dir / "allocation_report.html")
-        project_path = out_dir / "study.nprj"
-        save_project(self.project, project_path)
+        try:
+            bundle = export_interop_bundle(project.assignments, project.animals, out_dir)
+            if project.blinding_secret and project.config.algorithm_version == ALGORITHM_VERSION:
+                blind_files = export_blinding_files(project.assignments, out_dir, secret=project.blinding_secret)
+                bundle.update(blind_files)
+            report = generate_html_report(project, out_dir / "allocation_report.html")
+            snapshot = out_dir / "study.nprj"
+            save_project(project, snapshot)
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "Restricted export failed", str(exc))
+            return
 
-        files = [
-            ("Allocation CSV", bundle["csv"]),
-            ("Allocation XLSX", bundle["xlsx"]),
-            ("Allocation TSV", bundle["tsv"]),
-            ("Prism Grouped IDs", bundle["prism_grouped"]),
-            ("Prism Grouped Weights", bundle["prism_weights_grouped"]),
-            ("Blinded Allocation", bundle["blinded"]),
-            ("Blinding Key (Restricted)", bundle["blinding_key"]),
-            ("HTML Report", report_path),
-            ("Project Snapshot", project_path),
-        ]
-        dialog = ExportSummaryDialog(
-            parent=self,
-            method=self.project.config.method,
-            output_dir=out_dir,
-            files=files,
-        )
-        dialog.exec()
-        self.statusBar().showMessage("Exported CSV/XLSX/TSV + Prism files + HTML report + project.")
+        files = [(key.replace("_", " ").capitalize(), path) for key, path in bundle.items()]
+        files.extend([("Restricted HTML report", report), ("Restricted project snapshot", snapshot)])
+        ExportSummaryDialog(self, out_dir, files).exec()
+        self.statusBar().showMessage("Restricted study files saved.")
 
 
 def launch() -> None:

@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=77", "wheel"]
+requires = ["setuptools>=84.1.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "animal-randomizer"
-version = "1.2.1rc1"
+version = "1.2.2rc2"
 description = "Neuroprocessing Randomizer: reproducible animal group allocation with auditable workflows."
 readme = "README.md"
 license = "GPL-3.0-only"
@@ -43,3 +43,6 @@ package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ['tests']

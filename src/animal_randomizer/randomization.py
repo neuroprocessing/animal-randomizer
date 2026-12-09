@@ -1,209 +1,189 @@
+
 from __future__ import annotations
 
 import random
 import secrets
-from collections import defaultdict
-from math import isfinite
+from collections import Counter, defaultdict
+from copy import deepcopy
+from math import floor
 from statistics import mean
-from typing import Dict, List
 
-from .models import AnimalRecord, AssignmentRecord, ConstraintConfig, RandomizationConfig
-
-
-def _normalize_sex(sex: str | None) -> str:
-    value = "" if sex is None else str(sex).strip().lower()
-    if value in ("m", "male"):
-        return "M"
-    if value in ("f", "female"):
-        return "F"
-    return "NA"
+from .models import AnimalRecord, AssignmentRecord, RandomizationConfig
+from .validation import run_qc_gate, validate_animals, validate_assignments, validate_constraints
 
 
-def _weight_bin(value: float | None) -> str:
-    if value is None:
-        return "NA"
-    return str(int(float(value) // 5))
+DEFAULT_SEARCH_BUDGET = 250_000
 
 
-def _stratum_key(animal: AnimalRecord, stratify_by: List[str], weight_balance: bool) -> str:
-    parts: List[str] = []
-    for key in stratify_by:
-        if key == "sex":
-            parts.append(_normalize_sex(animal.sex))
-        elif key == "cage":
-            parts.append(str(animal.cage or "NA"))
-        elif key == "age":
-            parts.append(str(animal.age if animal.age is not None else "NA"))
-        elif key == "weight":
-            parts.append(_weight_bin(animal.weight))
-    if weight_balance and "weight" not in stratify_by:
-        parts.append(f"w{_weight_bin(animal.weight)}")
-    return "|".join(parts) if parts else "ALL"
+class InfeasibleAllocationError(ValueError):
+    """The hard constraints admit no assignment for the selected partitions."""
 
 
-def _choose_group(
-    animal: AnimalRecord,
-    group_names: List[str],
-    group_counts: Dict[str, int],
-    cage_counts: Dict[str, Dict[str, int]],
-    constraints: ConstraintConfig,
-    rng: random.Random,
-    weight_sums: Dict[str, float],
-    target_weight: float | None,
-) -> str:
-    min_size = min(group_counts.values())
-    candidates = [g for g in group_names if group_counts[g] == min_size]
+class SearchBudgetExceededError(ValueError):
+    """The search stopped while feasibility was still unknown."""
 
-    cage = str(animal.cage or "NA")
-    if constraints.max_animals_per_cage_per_group is not None:
-        limited = [
-            g
-            for g in candidates
-            if cage_counts[g][cage] < constraints.max_animals_per_cage_per_group
-        ]
-        if not limited:
-            raise ValueError(
-                "No feasible group remains for animal "
-                f"{animal.animal_id} in cage {cage} under the configured cage constraint."
+
+def build_partitions(
+    animals: list[AnimalRecord], cfg: RandomizationConfig, seed: int,
+) -> list[list[AnimalRecord]]:
+    """Construct the fixed strata or seeded block schedule for this run."""
+    if cfg.method == "stratified":
+        strata = defaultdict(list)
+        for animal in animals:
+            key = tuple(
+                floor(animal.weight / 5) if field == "weight" else getattr(animal, field)
+                for field in cfg.stratify_by
             )
-        candidates = limited
+            strata[key].append(animal)
+        return list(strata.values())
 
-    if constraints.minimize_cage_clustering:
-        min_cage = min(cage_counts[g][cage] for g in candidates)
-        candidates = [g for g in candidates if cage_counts[g][cage] == min_cage]
+    if cfg.method == "block":
+        rng = random.Random(seed)
+        ordered = list(animals)
+        rng.shuffle(ordered)
+        blocks = []
+        start = 0
+        while start < len(ordered):
+            size = rng.choice(cfg.random_block_sizes) if cfg.random_block_sizes else cfg.block_size
+            # The last slice may be shorter, including fewer animals than groups.
+            blocks.append(ordered[start:start + size])
+            start += size
+        return blocks
 
-    if constraints.weight_balance and target_weight is not None and animal.weight is not None:
-        projected: dict[str, float] = {}
-        for group in candidates:
-            n = group_counts[group]
-            projected[group] = (weight_sums[group] + float(animal.weight)) / (n + 1)
-        best_distance = min(abs(value - target_weight) for value in projected.values())
-        candidates = [group for group in candidates if abs(projected[group] - target_weight) == best_distance]
-
-    return rng.choice(candidates)
-
-
-def _assign_balanced(
-    animals: List[AnimalRecord],
-    group_names: List[str],
-    constraints: ConstraintConfig,
-    rng: random.Random,
-    shared_cage_counts: Dict[str, Dict[str, int]] | None = None,
-) -> List[AssignmentRecord]:
-    assignments: List[AssignmentRecord] = []
-    group_counts = {g: 0 for g in group_names}
-    cage_counts = shared_cage_counts or {g: defaultdict(int) for g in group_names}
-    weight_sums: Dict[str, float] = {g: 0.0 for g in group_names}
-    observed_weights = [
-        float(animal.weight)
-        for animal in animals
-        if animal.weight is not None and isfinite(float(animal.weight))
-    ]
-    target_weight = mean(observed_weights) if observed_weights else None
-
-    rng.shuffle(animals)
-    for animal in animals:
-        chosen = _choose_group(
-            animal,
-            group_names,
-            group_counts,
-            cage_counts,
-            constraints,
-            rng,
-            weight_sums,
-            target_weight,
-        )
-        group_counts[chosen] += 1
-        cage_counts[chosen][str(animal.cage or "NA")] += 1
-        if animal.weight is not None and isfinite(float(animal.weight)):
-            weight_sums[chosen] += float(animal.weight)
-        assignments.append(AssignmentRecord(animal_id=animal.animal_id, group=chosen))
-    return assignments
+    return [animals]
 
 
-def _build_blocks(
-    animals: List[AnimalRecord],
+def _solve(
+    partitions: list[list[AnimalRecord]],
     cfg: RandomizationConfig,
     rng: random.Random,
-) -> List[List[AnimalRecord]]:
-    blocks: List[List[AnimalRecord]] = []
-    idx = 0
-    while idx < len(animals):
-        if cfg.random_block_sizes:
-            size = rng.choice(cfg.random_block_sizes)
-        else:
-            size = cfg.block_size or len(cfg.group_names)
-        block = animals[idx : idx + size]
-        blocks.append(block)
-        idx += size
-    return blocks
-
-
-def randomize(animals: List[AnimalRecord], cfg: RandomizationConfig) -> tuple[List[AssignmentRecord], int]:
-    seed = cfg.seed if cfg.seed is not None else secrets.randbelow(2**31 - 1)
-    rng = random.Random(seed)
-
-    method = cfg.method.lower()
-    if method == "simple":
-        constrained = (
-            cfg.constraints.weight_balance
-            or cfg.constraints.minimize_cage_clustering
-            or cfg.constraints.max_animals_per_cage_per_group is not None
+    search_budget: int,
+) -> list[AssignmentRecord]:
+    groups = range(len(cfg.group_names))
+    total = sum(map(len, partitions))
+    maximum = cfg.constraints.max_animals_per_cage_per_group
+    cages = Counter(animal.cage for rows in partitions for animal in rows)
+    if maximum is not None and any(count > maximum * len(groups) for count in cages.values()):
+        raise InfeasibleAllocationError(
+            "No feasible group remains under the cage limit: a cage exceeds combined group capacity."
         )
-        if constrained:
-            # A constrained sequential allocation is deliberately used rather
-            # than silently claiming that simple randomization honoured a
-            # balance/cage constraint it did not implement.
-            return _assign_balanced(list(animals), cfg.group_names, cfg.constraints, rng), seed
-        shuffled = list(animals)
+
+    rows = []
+    for partition, members in enumerate(partitions):
+        shuffled = list(members)
         rng.shuffle(shuffled)
-        assignments = [
-            AssignmentRecord(animal_id=a.animal_id, group=cfg.group_names[idx % len(cfg.group_names)])
-            for idx, a in enumerate(shuffled)
-        ]
-        return assignments, seed
+        if maximum is not None:
+            shuffled.sort(key=lambda animal: -cages[animal.cage])
+        rows.extend((partition, animal) for animal in shuffled)
 
-    if method == "balanced":
-        return _assign_balanced(list(animals), cfg.group_names, cfg.constraints, rng), seed
+    overall_floor, extra = divmod(total, len(groups))
+    overall_ceiling = overall_floor + bool(extra)
+    floors, ceilings = zip(*[
+        (len(members) // len(groups), -(-len(members) // len(groups)))
+        for members in partitions
+    ])
+    counts = [0 for _ in groups]
+    local_counts = [[0 for _ in groups] for _ in partitions]
+    local_remaining = list(map(len, partitions))
+    cage_counts = Counter()
+    choices: list[int] = []
+    candidates: list[list[int]] = []
 
-    if method == "stratified":
-        strata: Dict[str, List[AnimalRecord]] = defaultdict(list)
-        for animal in animals:
-            strata[_stratum_key(animal, cfg.stratify_by, cfg.constraints.weight_balance)].append(animal)
-        combined: List[AssignmentRecord] = []
-        shared_cage_counts: Dict[str, Dict[str, int]] = {
-            g: defaultdict(int) for g in cfg.group_names
-        }
-        for _, rows in sorted(strata.items(), key=lambda x: x[0]):
-            combined.extend(
-                _assign_balanced(
-                    rows,
-                    cfg.group_names,
-                    cfg.constraints,
-                    rng,
-                    shared_cage_counts,
+    # Scale preferences so finite weights near the floating-point limit remain safe.
+    weights = {}
+    if cfg.constraints.weight_balance:
+        scale = max(animal.weight for _, animal in rows)
+        weights = {animal.animal_id: animal.weight / scale for _, animal in rows}
+    target_weight = mean(weights.values()) if weights else 0
+    weight_sums = [0.0 for _ in groups]
+    previous_weight_sums = []
+
+    attempts = 0
+    while len(choices) < total:
+        depth = len(choices)
+        partition, animal = rows[depth]
+        local = local_counts[partition]
+        weight = weights.get(animal.animal_id, 0.0)
+        if depth == len(candidates):
+            available = list(groups)
+            rng.shuffle(available)
+            if cfg.method != "simple" or weights or cfg.constraints.minimize_cage_clustering:
+                available.sort(
+                    key=lambda group: (
+                        counts[group],
+                        cage_counts[group, animal.cage] if cfg.constraints.minimize_cage_clustering else 0,
+                        abs((weight_sums[group] + weight) / (counts[group] + 1) - target_weight),
+                    ),
+                    reverse=True,
                 )
-            )
-        return combined, seed
+            candidates.append(available)
 
-    if method == "block":
-        staged = list(animals)
-        rng.shuffle(staged)
-        blocks = _build_blocks(staged, cfg, rng)
-        combined: List[AssignmentRecord] = []
-        shared_cage_counts: Dict[str, Dict[str, int]] = {
-            g: defaultdict(int) for g in cfg.group_names
-        }
-        for block in blocks:
-            combined.extend(
-                _assign_balanced(
-                    block,
-                    cfg.group_names,
-                    cfg.constraints,
-                    rng,
-                    shared_cage_counts,
+        if not candidates[depth]:
+            candidates.pop()
+            if not choices:
+                raise InfeasibleAllocationError(
+                    "No feasible assignment exists for the configured limits and selected partitions."
                 )
-            )
-        return combined, seed
+            group = choices.pop()
+            previous_partition, previous = rows[depth - 1]
+            counts[group] -= 1
+            local_counts[previous_partition][group] -= 1
+            local_remaining[previous_partition] += 1
+            cage_counts[group, previous.cage] -= 1
+            weight_sums[group] = previous_weight_sums.pop()
+            continue
 
-    raise ValueError(f"Unknown randomization method: {cfg.method}")
+        if attempts == search_budget:
+            raise SearchBudgetExceededError(
+                f"Search budget exhausted after {attempts} group trials. Allocation feasibility is unknown."
+            )
+        group = candidates[depth].pop()
+        attempts += 1
+
+        # If all remaining animals are needed to meet minimum quotas, each
+        # remaining assignment must go to a group below its floor.
+        overall_deficit = sum(max(0, overall_floor - count) for count in counts)
+        local_deficit = sum(max(0, floors[partition] - count) for count in local)
+        if (
+            counts[group] >= overall_ceiling
+            or local[group] >= ceilings[partition]
+            or (counts[group] >= overall_floor and overall_deficit == total - depth)
+            or (local[group] >= floors[partition] and local_deficit == local_remaining[partition])
+            or (maximum is not None and cage_counts[group, animal.cage] >= maximum)
+        ):
+            continue
+
+        choices.append(group)
+        counts[group] += 1
+        local[group] += 1
+        local_remaining[partition] -= 1
+        cage_counts[group, animal.cage] += 1
+        previous_weight_sums.append(weight_sums[group])
+        weight_sums[group] += weight
+
+    return [
+        AssignmentRecord(animal.animal_id, cfg.group_names[group])
+        for (_, animal), group in zip(rows, choices)
+    ]
+
+
+def randomize(
+    animals: list[AnimalRecord],
+    cfg: RandomizationConfig,
+    *,
+    search_budget: int = DEFAULT_SEARCH_BUDGET,
+) -> tuple[list[AssignmentRecord], int]:
+    """Allocate ordered inputs and validate the full result before returning."""
+    if type(search_budget) is not int or search_budget < 0:
+        raise ValueError("Search budget must be a non-negative integer.")
+    animals, cfg = deepcopy((animals, cfg))
+    validate_animals(animals)
+    run_qc_gate(animals, cfg)
+    if len(animals) < len(cfg.group_names):
+        raise InfeasibleAllocationError("At least one animal is needed for each configured group.")
+    seed = cfg.seed if cfg.seed is not None else secrets.randbits(64)
+    partitions = build_partitions(animals, cfg, seed)
+    assignments = _solve(partitions, cfg, random.Random(seed), search_budget)
+    validate_assignments(animals, assignments, cfg)
+    validate_constraints(animals, assignments, cfg, partitions=partitions)
+    return assignments, seed

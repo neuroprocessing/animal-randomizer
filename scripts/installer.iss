@@ -1,8 +1,12 @@
 #define MyAppName "Neuroprocessing Randomizer"
-#define MyAppVersion "1.2.1-rc1"
+#define MyAppVersion "1.2.2-rc2"
 #define MyAppPublisher "Neuroprocessing"
 #define MyAppURL "https://github.com/neuroprocessing/animal-randomizer"
 #define MyAppExeName "NeuroprocessingRandomizer.exe"
+
+#ifndef BuildDirectory
+#define BuildDirectory "dist"
+#endif
 
 [Setup]
 ; Resolve input and output paths from the project root, not scripts/.
@@ -19,7 +23,7 @@ DefaultGroupName=Neuroprocessing Randomizer
 DisableProgramGroupPage=yes
 LicenseFile=LICENSE
 OutputDir=dist\installer
-OutputBaseFilename=NeuroprocessingRandomizer-Setup-v1.2.1-rc1
+OutputBaseFilename=NeuroprocessingRandomizer-Setup-v1.2.2-rc2
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
@@ -35,7 +39,7 @@ Name: "desktopicon"; Description: "Create a desktop icon"; GroupDescription: "Ad
 [Files]
 ; The entire PyInstaller onedir output is required: EXE plus DLLs and _internal assets.
 ; Compile only after scripts/build_windows.ps1 has produced this folder.
-Source: "dist\NeuroprocessingRandomizer\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#BuildDirectory}\NeuroprocessingRandomizer\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; Distribute license, attribution and build/source instructions alongside binaries.
 Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion

@@ -5,6 +5,7 @@ from html import escape
 from pathlib import Path
 
 from .models import ProjectModel
+from .version import ALGORITHM_VERSION
 
 
 def _html(value: object) -> str:
@@ -28,19 +29,28 @@ def _build_methods_text(project: ProjectModel) -> str:
             f"max {cfg.constraints.max_animals_per_cage_per_group} animal(s) per cage per group"
         )
     if cfg.constraints.minimize_cage_clustering:
-        enabled_constraints.append("cage clustering minimization")
+        enabled_constraints.append("a heuristic preference to reduce cage clustering")
     if cfg.constraints.weight_balance:
-        enabled_constraints.append("weight balancing")
+        enabled_constraints.append("a heuristic preference for weight balance")
     if cfg.stratify_by:
         enabled_constraints.append(f"stratification by {', '.join(cfg.stratify_by)}")
-    constraints_text = "; ".join(enabled_constraints) if enabled_constraints else "no additional constraints"
+    if cfg.block_size is not None:
+        enabled_constraints.append(f"fixed block size {cfg.block_size}")
+    if cfg.random_block_sizes:
+        enabled_constraints.append(f"random block sizes {', '.join(map(str, cfg.random_block_sizes))}")
+    constraints_text = ", ".join(enabled_constraints) if enabled_constraints else "no additional constraints"
 
+    version_note = (
+        "Algorithm 2.0.0 validates overall and applicable within-partition size balance and the configured global cage limit before returning a successful allocation."
+        if cfg.algorithm_version == ALGORITHM_VERSION
+        else "Historical allocation. Algorithm 2.0.0 guarantees do not apply. "
+        "Historical QC values are shown as recorded. A new run can produce different assignments from the same seed."
+    )
     return (
         f"Animals were randomized into {len(cfg.group_names)} groups "
         f"({', '.join(cfg.group_names)}) using the {cfg.method} method "
         f"(algorithm version {cfg.algorithm_version}) with seed {cfg.seed}. "
-        f"The configuration specified {constraints_text}; the exported allocation should be checked against "
-        f"these constraints using the QC results before they are reported as achieved. "
+        f"The configuration specified {constraints_text}. {version_note} "
         f"Reproducibility artifacts: input hash {project.hashes.get('input_hash')}, "
         f"config hash {project.hashes.get('config_hash')}, and output hash {project.hashes.get('output_hash')}. "
         f"Software version: {project.software_version}."
@@ -58,12 +68,16 @@ def generate_html_report(project: ProjectModel, output_path: str | Path) -> Path
             f"<h3>{_html(group)}</h3>"
             f"<p>N={_html(values.get('n'))}</p>"
             f"<p>Weight mean={_html(values.get('weight_mean'))}</p>"
-            f"<p>Weight SD={_html(values.get('weight_sd'))}</p>"
+            f"<p>Weight SD={_html(values.get('weight_sd') if values.get('weight_sd') is not None else 'Undefined')}</p>"
             f"<p>Sex={_html(values.get('sex_distribution'))}</p>"
             f"<p>Cage={_html(values.get('cage_distribution'))}</p>"
             "</div>"
         )
 
+    effects = "".join(
+        f"<li>{_html(label)}: {_html(effect.get('cohens_d_weight') if effect.get('cohens_d_weight') is not None else 'Undefined')}</li>"
+        for label, effect in project.stats.get("effect_sizes", {}).items()
+    ) or "<li>Unavailable</li>"
     warning_html = "".join(f"<li>{_html(w)}</li>" for w in project.warnings) or "<li>None</li>"
     html = f"""<!doctype html>
 <html lang=\"en\">
@@ -81,7 +95,7 @@ def generate_html_report(project: ProjectModel, output_path: str | Path) -> Path
 </head>
 <body>
   <h1>Neuroprocessing Randomizer</h1>
-  <p><strong>Tagline:</strong> Reproducible Animal Group Allocation</p>
+  <p><strong>Restricted unblinded report.</strong> Keep this report private during active blinded experiments.</p>
   <h2>Study Metadata</h2>
   <p>Study ID: {_html(project.metadata.study_id)}</p>
   <p>Title: {_html(project.metadata.title)}</p>
@@ -100,6 +114,8 @@ def generate_html_report(project: ProjectModel, output_path: str | Path) -> Path
   {_render_assignments_table(project)}
   <h2>Statistics</h2>
   <div class=\"grid\">{''.join(group_cards)}</div>
+  <h2>Weight effect sizes (Cohen's d)</h2>
+  <ul>{effects}</ul>
   <h2>Warnings</h2>
   <ul>{warning_html}</ul>
 </body>
