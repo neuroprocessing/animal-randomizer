@@ -2,6 +2,8 @@
 
 ## v1.2.2-rc2
 
+- Raise the Windows build setuptools pin to 84.1.0 to address reported advisories.
+
 - Check saved allocation integrity before importing current projects.
 - Protect spreadsheet-compatible exports and reject CLI input/output collisions.
 - Preserve distinct QC comparisons for group names with ambiguous separators.

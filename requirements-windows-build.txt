@@ -15,6 +15,6 @@ PyQt6-sip==13.10.2
 python-dateutil==2.9.0.post0
 pytz==2025.2
 pywin32-ctypes==0.2.3
-setuptools==80.9.0
+setuptools==84.1.0
 six==1.17.0
 tzdata==2025.2
