@@ -96,3 +96,12 @@ def test_qc_distinguishes_colliding_display_labels():
 def test_weight_companion_exists_without_animal_metadata(tmp_path):
     paths = export_interop_bundle([AssignmentRecord("A", "Control")], [], tmp_path)
     assert paths["prism_weights_grouped"].read_text(encoding="utf-8-sig").strip() == "Control"
+
+
+def test_spreadsheet_neutralization_preserves_distinct_ids_and_group_headers(tmp_path):
+    rows = [AssignmentRecord("=literal", "@control"), AssignmentRecord("'=literal", "'@control")]
+    paths = export_interop_bundle(rows, [], tmp_path)
+    with paths["prism_grouped"].open(encoding="utf-8-sig", newline="") as file:
+        header, data = list(csv.reader(file))
+    assert set(header) == {"'@control", "''@control"}
+    assert set(data) == {"'=literal", "''=literal"}

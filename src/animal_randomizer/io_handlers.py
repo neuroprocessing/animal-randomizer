@@ -94,7 +94,7 @@ def build_allocation_dataframe(
 def _write_delimited(frame: pd.DataFrame, path: Path, separator: str = ",") -> None:
     def spreadsheet_text(value):
         if isinstance(value, str) and (
-            value.startswith(("\t", "\r", "\n"))
+            value.startswith(("\t", "\r", "\n", "'"))
             or value.lstrip().startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠"))
         ):
             return "'" + value
